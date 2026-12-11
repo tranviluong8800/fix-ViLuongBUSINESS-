@@ -9,7 +9,10 @@ import {
   User,
 } from 'firebase/auth';
 import { Capacitor } from '@capacitor/core';
-import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
+import {
+  FirebaseAuthentication,
+  type SignInWithOAuthOptions,
+} from '@capacitor-firebase/authentication';
 import { GoogleUserProfile } from '../types/app';
 
 const PROFILE_STORAGE_KEY = 'vl_google_profile_v1';
@@ -217,13 +220,12 @@ async function signInNativeAndroid(): Promise<{
   }
 
   const scopeList = SCOPES.split(' ');
+  const primaryOptions: SignInWithOAuthOptions = {
+    scopes: scopeList,
+  };
   let nativeResult;
   try {
-    // Prefer GoogleSignInClient mode first so @capacitor-firebase/authentication v8 returns OAuth accessToken for Google Drive & Calendar
-    nativeResult = await FirebaseAuthentication.signInWithGoogle({
-      scopes: scopeList,
-      useCredentialManager: false,
-    });
+    nativeResult = await FirebaseAuthentication.signInWithGoogle(primaryOptions);
   } catch (primaryErr: unknown) {
     const rawMsg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr || '');
     const lower = rawMsg.toLowerCase();
@@ -236,10 +238,8 @@ async function signInNativeAndroid(): Promise<{
     if (isCancelOrConfig) {
       throw primaryErr;
     }
-    nativeResult = await FirebaseAuthentication.signInWithGoogle({
-      scopes: scopeList,
-      useCredentialManager: true,
-    });
+    const fallbackOptions: SignInWithOAuthOptions = {};
+    nativeResult = await FirebaseAuthentication.signInWithGoogle(fallbackOptions);
   }
 
   const idToken = nativeResult.credential?.idToken || null;

@@ -802,16 +802,24 @@ async function callProviderViaProxyOrDirect(
   }
 }
 
+type SlotOutcome = { ok: true } | { ok: false; err: ProviderCallError };
+
+function isSlotFailureOutcome(
+  outcome: SlotOutcome
+): outcome is { ok: false; err: ProviderCallError } {
+  return outcome.ok === false && 'err' in outcome;
+}
+
 function recordSlotOutcome(
   slotId: string,
-  outcome: { ok: true } | { ok: false; err: ProviderCallError },
+  outcome: SlotOutcome,
   cooldownMinutes: number
 ): void {
   const cfg = loadApiKeyManagerConfig();
   const now = Date.now();
   const nextSlots = cfg.slots.map((s) => {
     if (s.id !== slotId) return s;
-    if (outcome.ok) {
+    if (!isSlotFailureOutcome(outcome)) {
       return {
         ...s,
         status: s.enabled ? ('active' as const) : ('disabled' as const),
