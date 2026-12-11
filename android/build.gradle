@@ -6,7 +6,9 @@ buildscript {
         mavenCentral()
     }
     dependencies {
+        // Giữ nguyên AGP 9.4.1
         classpath 'com.android.tools.build:gradle:9.4.1'
+        // Cập nhật google-services lên phiên bản mới nhất để tương thích AGP 9
         classpath 'com.google.gms:google-services:4.5.0'
     }
 }
