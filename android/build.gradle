@@ -1,48 +1,16 @@
+// =====================================================
+// FIX: ĐỒNG BỘ JAVA/KOTLIN JVM TARGET CHO CAPACITOR
+// Tránh lỗi Java 17 và Kotlin 21 không tương thích
+// =====================================================
 
-buildscript {
-    ext {
-        buildToolsVersion = "35.0.0"
-        minSdkVersion = 24
-        compileSdkVersion = 35
-        targetSdkVersion = 35
-
-        kotlinVersion = '1.9.22'
-    }
-
-    repositories {
-        google()
-
-        // Maven Central mirror dự phòng
-        maven {
-            url 'https://maven.aliyun.com/repository/central'
+subprojects {
+    afterEvaluate {
+        tasks.withType(
+            org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+        ).configureEach {
+            kotlinOptions {
+                jvmTarget = "17"
+            }
         }
-
-        // Nguồn chính thức
-        mavenCentral()
-
-        // Nguồn plugin dự phòng
-        gradlePluginPortal()
-    }
-
-    dependencies {
-        classpath("com.android.tools.build:gradle:8.2.2")
-        classpath("com.google.gms:google-services:4.4.1")
-        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion")
-    }
-}
-
-// Nạp biến cấu hình
-apply from: "variables.gradle"
-
-allprojects {
-    repositories {
-        google()
-
-        // Maven mirror dự phòng khi Maven Central bị giới hạn
-        maven {
-            url 'https://maven.aliyun.com/repository/central'
-        }
-
-        mavenCentral()
     }
 }
