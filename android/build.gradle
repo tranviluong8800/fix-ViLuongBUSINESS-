@@ -1,34 +1,48 @@
+
 buildscript {
     ext {
-        // ĐÃ SỬA: Nâng lên 35.0.0
         buildToolsVersion = "35.0.0"
         minSdkVersion = 24
-        // ĐÃ SỬA: Nâng lên 35
         compileSdkVersion = 35
         targetSdkVersion = 35
-        
-        // Giữ nguyên biến phiên bản Kotlin để hỗ trợ JVM 21
+
         kotlinVersion = '1.9.22'
     }
+
     repositories {
         google()
+
+        // Maven Central mirror dự phòng
+        maven {
+            url 'https://maven.aliyun.com/repository/central'
+        }
+
+        // Nguồn chính thức
         mavenCentral()
+
+        // Nguồn plugin dự phòng
+        gradlePluginPortal()
     }
+
     dependencies {
         classpath("com.android.tools.build:gradle:8.2.2")
         classpath("com.google.gms:google-services:4.4.1")
-        
-        // Giữ nguyên dòng này để tránh lỗi Kotlin JVM target
         classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion")
     }
 }
 
-// Nạp các biến từ file variables.gradle
+// Nạp biến cấu hình
 apply from: "variables.gradle"
 
 allprojects {
     repositories {
         google()
+
+        // Maven mirror dự phòng khi Maven Central bị giới hạn
+        maven {
+            url 'https://maven.aliyun.com/repository/central'
+        }
+
         mavenCentral()
     }
 }
