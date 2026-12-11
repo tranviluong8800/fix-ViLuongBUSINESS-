@@ -3,6 +3,7 @@ apply plugin: 'com.android.application'
 android {
     namespace "com.viluong.ai.business"
     compileSdk rootProject.ext.compileSdkVersion
+    
     defaultConfig {
         applicationId "com.viluong.ai.business"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -15,10 +16,17 @@ android {
              ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_21
         targetCompatibility JavaVersion.VERSION_21
     }
+    
+    // ĐÃ THÊM: Đảm bảo Kotlin cũng biên dịch ra JVM 21
+    kotlinOptions {
+        jvmTarget = "21"
+    }
+    
     buildTypes {
         release {
             minifyEnabled false
