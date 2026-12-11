@@ -11,7 +11,8 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        classpath("com.android.tools.build:gradle:8.1.1")
+        // ĐÃ SỬA: Nâng từ 8.1.1 lên 8.2.2 để tương thích với Gradle 8.7
+        classpath("com.android.tools.build:gradle:8.2.2")
         // ...
     }
 }
