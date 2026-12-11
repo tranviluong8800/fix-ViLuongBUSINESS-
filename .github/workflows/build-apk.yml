@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -19,10 +23,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
 
       - name: Set up Java 21
         uses: actions/setup-java@v4
@@ -32,58 +39,82 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools'
 
       - name: Install Android SDK packages
         shell: bash
         run: |
-          # Đã nâng lên API 35 để tương thích với thư viện
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Cache Gradle packages
+      - name: Cache Bun packages
         uses: actions/cache@v4
         with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock', 'bun.lockb') }}
           restore-keys: |
-            gradle-${{ runner.os }}-
+            bun-${{ runner.os }}-
 
-      - name: Install npm dependencies
+      - name: Install Bun dependencies
         shell: bash
         run: |
-          # Tự động kiểm tra file lock, nếu chưa có thì dùng npm install
-          if [ -f package-lock.json ]; then
-            echo "Tìm thấy package-lock.json, đang dùng npm ci..."
-            npm ci --legacy-peer-deps
+          if [ -f bun.lock ]; then
+            bun install --frozen-lockfile
+          elif [ -f bun.lockb ]; then
+            bun install --frozen-lockfile
           else
-            echo "Không tìm thấy package-lock.json, đang dùng npm install..."
-            npm install --legacy-peer-deps
+            echo "ERROR: Không tìm thấy bun.lock hoặc bun.lockb"
+            exit 1
           fi
 
       - name: Build web application
         shell: bash
         run: |
-          npm run lint
-          npm run build
+          bun run lint
+          bun run build
+
+      - name: Verify Capacitor installation
+        shell: bash
+        run: |
+          bunx cap --version
+          test -d node_modules/@capacitor/android
+          test -d android
 
       - name: Sync Capacitor Android
         shell: bash
         run: |
-          npx cap sync android
+          bunx cap sync android
 
       - name: Verify Gradle wrapper
         shell: bash
         run: |
           chmod +x android/gradlew
+          java -version
+          cd android
+          ./gradlew --version
 
-      - name: Clean and Build Debug APK
+      - name: Cache Gradle packages
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Debug APK
         working-directory: android
         shell: bash
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.internal.http.connectionTimeout=120000 -Dorg.gradle.internal.http.socketTimeout=120000"
         run: |
-          ./gradlew clean assembleDebug --no-daemon --stacktrace
+          ./gradlew assembleDebug \
+            --no-daemon \
+            --stacktrace \
+            --max-workers=2 \
+            --dependency-verification=off
+
+      - name: Verify APK
+        shell: bash
+        run: |
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: APK không được tạo"
+            exit 1
+          fi
+          ls -lh "$APK"
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
@@ -92,3 +123,4 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+          
