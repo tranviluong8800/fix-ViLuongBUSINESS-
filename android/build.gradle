@@ -10,11 +10,13 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        // Đã sửa để tương thích với Gradle 8.7
         classpath("com.android.tools.build:gradle:8.2.2")
         classpath("com.google.gms:google-services:4.4.1")
     }
 }
+
+// DÒNG QUAN TRỌNG: Nạp các biến từ file variables.gradle
+apply from: "variables.gradle"
 
 allprojects {
     repositories {
