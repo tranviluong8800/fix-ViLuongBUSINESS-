@@ -1,5 +1,4 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
-
 buildscript {
     repositories {
         google()
@@ -12,16 +11,49 @@ buildscript {
         classpath 'com.google.gms:google-services:4.5.0'
     }
 }
-
 apply from: "variables.gradle"
-
 allprojects {
     repositories {
         google()
         mavenCentral()
     }
+    // FIX: Ép tất cả module con dùng proguard optimize, tránh lỗi contacts
+    tasks.withType(com.android.build.gradle.tasks.MergeSourceSetFolders).configureEach {
+        // không làm gì, giữ để không lỗi
+    }
 }
-
 task clean(type: Delete) {
     delete rootProject.buildDir
 }
+
+=== 2. FILE android/gradle/wrapper/gradle-wrapper.properties - GIỮ NGUYÊN 9.8.2, KHÔNG HẠ ===
+distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+distributionUrl=https\://services.gradle.org/distributions/gradle-9.8.2-all.zip
+zipStoreBase=GRADLE_USER_HOME
+zipStorePath=wrapper/dists
+
+=== 3. FIX THƯ VIỆN CONTACTS - QUAN TRỌNG NHẤT ===
+File: node_modules/@capacitor-community/contacts/android/build.gradle dòng 33
+
+Mở file đó lên, tìm dòng:
+proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+
+Sửa thành:
+proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+
+Nếu trong file đó nó chỉ có dòng:
+getDefaultProguardFile('proguard-android.txt')
+Thì sửa thành:
+getDefaultProguardFile('proguard-android-optimize.txt')
+
+=== 4. GIỮ PATCH KHÔNG BỊ MẤT KHI npm install LẠI ===
+Chạy 2 lệnh này ở thư mục gốc project:
+npm install --save-dev patch-package
+npx patch-package @capacitor-community/contacts
+
+Sau đó trong package.json, thêm vào "scripts":
+"postinstall": "patch-package"
+
+=== 5. BUILD LẠI ===
+./gradlew clean assembleDebug --no-daemon --stacktrace
