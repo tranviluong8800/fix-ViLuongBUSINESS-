@@ -1,13 +1,28 @@
+
 name: Build Android APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches:
+      - main
+      - master
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
     steps:
       - name: Checkout repository
@@ -21,49 +36,89 @@ jobs:
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '21'
 
-      - name: Verify pre-installed Android SDK & install compileSdk 36 packages via sdkmanager
+      - name: Configure Android SDK
+        shell: bash
         run: |
-          set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          test -d "$SDK_ROOT"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          set -e
 
-          SDKMANAGER=""
-          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          else
-            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | head -n 1 || true)"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+
+          if [ ! -d "$ANDROID_HOME" ]; then
+            echo "ERROR: Android SDK directory not found."
+            exit 1
           fi
-          test -n "$SDKMANAGER"
+
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" \
+            -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager || true)"
+          fi
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found."
+            exit 1
+          fi
+
           echo "Using sdkmanager: $SDKMANAGER"
 
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+          mkdir -p "$HOME/.android"
+          touch "$HOME/.android/repositories.cfg"
+
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses \
+            >/dev/null 2>&1 || true
+
+          echo "Checking Android SDK packages in all release channels..."
+
+          AVAILABLE_PACKAGES="$("$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" \
+            --list \
+            --channel=3 2>&1)"
+
+          echo "$AVAILABLE_PACKAGES" | grep -E \
+            'platforms;android-37|build-tools;37' || true
+
+          PLATFORM_PACKAGE="$(printf '%s\n' "$AVAILABLE_PACKAGES" |
+            sed -nE \
+            's/^[[:space:]]*(platforms;android-37(\.0)?)[[:space:]]*\|.*/\1/p' |
+            head -n 1)"
+
+          if [ -z "$PLATFORM_PACKAGE" ]; then
+            echo "ERROR: Android API 37 SDK package was not found."
+            echo "Available Android 37 packages:"
+            printf '%s\n' "$AVAILABLE_PACKAGES" |
+              grep -i 'android-37' || true
+            exit 1
+          fi
+
+          echo "Detected Android SDK package: $PLATFORM_PACKAGE"
+
+          echo "Installing Android SDK packages..."
+
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --channel=3 \
             "platform-tools" \
-            "platforms;android-36" \
+            "$PLATFORM_PACKAGE" \
             "build-tools;36.0.0"
 
-          test -d "$SDK_ROOT/platform-tools"
-          test -d "$SDK_ROOT/platforms/android-36"
-          test -d "$SDK_ROOT/build-tools/36.0.0"
-          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
 
-      - name: Decode optional google-services.json secret (never fabricated)
-        env:
-          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
-        run: |
-          if [ -n "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
-            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > android/app/google-services.json
-            echo "Decoded android/app/google-services.json from repository secret."
-          elif [ -f android/app/google-services.json ]; then
-            echo "Using android/app/google-services.json from repository."
-          else
-            echo "::warning::android/app/google-services.json is NOT present. Debug APK will compile cleanly, but native Firebase Google Sign-In requires adding your real google-services.json for com.viluong.ai.business (or setting secret GOOGLE_SERVICES_JSON_BASE64)."
+          echo "Installed Android platforms:"
+          ls "$ANDROID_HOME/platforms/"
+
+          echo "Installed Android build tools:"
+          ls "$ANDROID_HOME/build-tools/"
+
+          if [ ! -d "$ANDROID_HOME/platform-tools" ]; then
+            echo "ERROR: platform-tools installation failed."
+            exit 1
           fi
+
+          echo "Android SDK configuration completed."
 
       - name: Cache Gradle packages
         uses: actions/cache@v4
@@ -75,42 +130,193 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
-      - name: Install dependencies
+      - name: Install npm dependencies
+        shell: bash
         run: |
-          if [ -f package-lock.json ]; then
+          set -e
+
+          if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then
             npm ci --legacy-peer-deps
           else
             npm install --legacy-peer-deps
           fi
 
-      - name: Type-check & build web bundle
+      - name: Fix Contacts Gradle compatibility
+        shell: bash
         run: |
+          set -e
+
+          python3 <<'PY'
+          from pathlib import Path
+          import sys
+
+          file = Path(
+              "node_modules/@capacitor-community/contacts/android/build.gradle"
+          )
+
+          if not file.is_file():
+              print("ERROR: Contacts plugin Gradle file was not found.")
+              sys.exit(1)
+
+          original = file.read_text(encoding="utf-8")
+          updated = original
+
+          # Fix only project.hasProperty() calls in this plugin.
+          updated = updated.replace(
+              "project.hasProperty(",
+              "rootProject.ext.has("
+          )
+
+          # AGP 9 removed the old ProGuard default file.
+          updated = updated.replace(
+              "'proguard-android.txt'",
+              "'proguard-android-optimize.txt'"
+          )
+
+          updated = updated.replace(
+              '"proguard-android.txt"',
+              '"proguard-android-optimize.txt"'
+          )
+
+          if "project.hasProperty(" in updated:
+              print("ERROR: Contacts still contains project.hasProperty().")
+              sys.exit(1)
+
+          if "proguard-android.txt" in updated:
+              print("ERROR: Old ProGuard file reference remains.")
+              sys.exit(1)
+
+          if updated != original:
+              file.write_text(updated, encoding="utf-8")
+              print("Contacts compatibility fixes applied.")
+          else:
+              print("Contacts already has the required compatibility fixes.")
+
+          check = file.read_text(encoding="utf-8")
+
+          if "project.hasProperty(" in check:
+              print("ERROR: Contacts verification failed.")
+              sys.exit(1)
+
+          if "proguard-android.txt" in check:
+              print("ERROR: ProGuard verification failed.")
+              sys.exit(1)
+
+          print("Contacts Gradle compatibility verified.")
+          PY
+
+      - name: Verify package scripts
+        shell: bash
+        run: |
+          node <<'JS'
+          const p = require('./package.json');
+
+          if (!p.scripts || !p.scripts.build) {
+            console.error('Missing npm build script.');
+            process.exit(1);
+          }
+
+          if (!p.dependencies ||
+              !p.dependencies['@capacitor-community/contacts']) {
+            console.error('Contacts dependency is missing.');
+            process.exit(1);
+          }
+
+          console.log('Build script:', p.scripts.build);
+          console.log('Contacts:', p.dependencies['@capacitor-community/contacts']);
+          JS
+
+      - name: Build web application
+        shell: bash
+        run: |
+          set -e
+
           npm run lint
           npm run build
-          rm -f dist/*.zip
 
-      - name: Sync Capacitor Android project & verify latest assets
+          test -f dist/index.html
+          echo "Web build completed."
+          ls -lh dist/index.html
+
+      - name: Sync Capacitor Android
+        shell: bash
         run: |
+          set -e
+
+          test -d android
+          npx cap --version
           npx cap sync android
-          rm -rf android/app/src/main/assets/public/assets/aistudio
-          test -f android/app/src/main/assets/public/index.html
-          cmp -s dist/index.html android/app/src/main/assets/public/index.html
-          ls -lh android/app/src/main/assets/public/
 
-      - name: Verify Gradle wrapper & make executable
+      - name: Verify Android assets
+        shell: bash
         run: |
+          set -e
+
+          WEB_INDEX="dist/index.html"
+          ANDROID_INDEX="android/app/src/main/assets/public/index.html"
+
+          test -f "$WEB_INDEX"
+          test -f "$ANDROID_INDEX"
+
+          if ! cmp -s "$WEB_INDEX" "$ANDROID_INDEX"; then
+            echo "ERROR: Android index.html does not match the latest web build."
+            exit 1
+          fi
+
+          echo "Latest web assets verified."
+
+      - name: Verify Gradle wrapper
+        shell: bash
+        run: |
+          set -e
+
           test -f android/gradlew
           test -f android/gradle/wrapper/gradle-wrapper.jar
+          test -f android/gradle/wrapper/gradle-wrapper.properties
+
           chmod +x android/gradlew
 
-      - name: Clean & Build Debug APK
+          echo "Gradle wrapper configuration:"
+          cat android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Verify build environment
+        shell: bash
+        run: |
+          set -e
+
+          java -version
+          node --version
+          npm --version
+
+          cd android
+          ./gradlew --version
+
+      - name: Clean and Build Debug APK
         working-directory: android
-        run: ./gradlew clean assembleDebug --no-daemon --stacktrace
+        shell: bash
+        run: |
+          set -e
+
+          ./gradlew clean assembleDebug \
+            --no-daemon \
+            --stacktrace \
+            --warning-mode all
 
       - name: Verify APK output
+        shell: bash
         run: |
-          test -f android/app/build/outputs/apk/debug/app-debug.apk
-          ls -lh android/app/build/outputs/apk/debug/app-debug.apk
+          set -e
+
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: APK was not generated."
+            find android/app/build/outputs -type f || true
+            exit 1
+          fi
+
+          echo "APK successfully generated:"
+          ls -lh "$APK"
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
@@ -119,3 +325,17 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vi-luong-android-build-logs
+          path: |
+            android/app/build/outputs/
+            android/build/reports/
+            android/app/build/reports/
+            android/app/build/tmp/
+          if-no-files-found: ignore
+          retention-days: 7
+          
