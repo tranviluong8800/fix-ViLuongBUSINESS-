@@ -4,6 +4,9 @@ buildscript {
         minSdkVersion = 24
         compileSdkVersion = 34
         targetSdkVersion = 34
+        
+        // Thêm biến phiên bản Kotlin để đồng bộ
+        kotlinVersion = '1.9.22'
     }
     repositories {
         google()
@@ -12,10 +15,13 @@ buildscript {
     dependencies {
         classpath("com.android.tools.build:gradle:8.2.2")
         classpath("com.google.gms:google-services:4.4.1")
+        
+        // DÒNG QUAN TRỌNG: Nâng cấp Kotlin để hỗ trợ JVM 21
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion")
     }
 }
 
-// DÒNG QUAN TRỌNG: Nạp các biến từ file variables.gradle
+// Nạp các biến từ file variables.gradle
 apply from: "variables.gradle"
 
 allprojects {
