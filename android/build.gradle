@@ -1,19 +1,18 @@
 buildscript {
     ext {
         buildToolsVersion = "34.0.0"
-        minSdkVersion = 21
+        minSdkVersion = 24
         compileSdkVersion = 34
         targetSdkVersion = 34
-        // ...
     }
     repositories {
         google()
         mavenCentral()
     }
     dependencies {
-        // ĐÃ SỬA: Nâng từ 8.1.1 lên 8.2.2 để tương thích với Gradle 8.7
+        // Đã sửa để tương thích với Gradle 8.7
         classpath("com.android.tools.build:gradle:8.2.2")
-        // ...
+        classpath("com.google.gms:google-services:4.4.1")
     }
 }
 
