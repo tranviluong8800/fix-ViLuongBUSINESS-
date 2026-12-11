@@ -1,2 +1,25 @@
+
+pluginManagement {
+    repositories {
+        google()
+        maven {
+            url 'https://maven.aliyun.com/repository/gradle-plugin'
+        }
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
+dependencyResolutionManagement {
+    repositories {
+        google()
+        maven {
+            url 'https://maven.aliyun.com/repository/central'
+        }
+        mavenCentral()
+    }
+}
+
 include ':app'
+
 apply from: 'capacitor.settings.gradle'
