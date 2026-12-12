@@ -1,0 +1,23 @@
+workflows:
+  android-apk:
+    name: Build APK
+    max_build_duration: 60
+    environment:
+      java: 17
+    scripts:
+      - name: Sync Capacitor if present
+        script: |
+          if [ -f "package.json" ] && [ -d "android" ]; then
+            npm install
+            npx cap sync android
+          fi
+      - name: Build Android APK
+        script: |
+          if [ -d "android" ]; then
+            cd android
+          fi
+          chmod +x gradlew
+          ./gradlew assembleDebug
+    artifacts:
+      - "**/build/outputs/**/*.apk"
+      
